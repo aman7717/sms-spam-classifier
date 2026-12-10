@@ -1,4 +1,6 @@
 import csv
+import math
+import pickle
 import re
 from collections import Counter
 
@@ -10,7 +12,7 @@ def tokenize(text):
   return [t for t in tokens if len(t) > 1]
 
 
-def load_and_preprocess(csv_path="spam.csv"):
+def train_naive_bayes(csv_path="spam.csv", alpha=1.0):
   spam_counts = Counter()
   ham_counts = Counter()
   vocab = set()
@@ -35,10 +37,59 @@ def load_and_preprocess(csv_path="spam.csv"):
         ham_msgs += 1
         ham_counts.update(tokens)
 
-  return spam_msgs, ham_msgs, len(vocab)
+  total_msgs = spam_msgs + ham_msgs
+  spam_total_words = sum(spam_counts.values())
+  ham_total_words = sum(ham_counts.values())
+  vocab_size = max(len(vocab), 1)
+
+  model = {
+      "alpha": alpha,
+      "vocab_size": vocab_size,
+      "spam_msgs": spam_msgs,
+      "ham_msgs": ham_msgs,
+      "total_msgs": total_msgs,
+      "spam_total_words": spam_total_words,
+      "ham_total_words": ham_total_words,
+      "spam_counts": dict(spam_counts),
+      "ham_counts": dict(ham_counts),
+  }
+  return model
+
+
+def predict_message(model, text):
+  tokens = tokenize(text)
+  alpha = model["alpha"]
+  v_size = model["vocab_size"]
+
+  log_p_spam = math.log(max(model["spam_msgs"], 1) / max(model["total_msgs"], 1))
+  log_p_ham = math.log(max(model["ham_msgs"], 1) / max(model["total_msgs"], 1))
+
+  spam_denom = model["spam_total_words"] + alpha * v_size
+  ham_denom = model["ham_total_words"] + alpha * v_size
+
+  for tok in tokens:
+    c_spam = model["spam_counts"].get(tok, 0)
+    c_ham = model["ham_counts"].get(tok, 0)
+    log_p_spam += math.log((c_spam + alpha) / spam_denom)
+    log_p_ham += math.log((c_ham + alpha) / ham_denom)
+
+  max_log = max(log_p_spam, log_p_ham)
+  exp_spam = math.exp(log_p_spam - max_log)
+  exp_ham = math.exp(log_p_ham - max_log)
+  spam_prob = exp_spam / (exp_spam + exp_ham)
+  ham_prob = exp_ham / (exp_spam + exp_ham)
+
+  pred = 1 if spam_prob >= 0.5 else 0
+  return pred, spam_prob, ham_prob
 
 
 if __name__ == "__main__":
-  spam_count, ham_count, vocab_size = load_and_preprocess("spam.csv")
-  print(f"Loaded {spam_count} spam and {ham_count} ham messages.")
-  print(f"Vocabulary size: {vocab_size}")
+  trained_model = train_naive_bayes("spam.csv", alpha=1.0)
+  with open("spam_model.pkl", "wb") as f:
+    pickle.dump(trained_model, f)
+
+  print(
+      "Model trained successfully! Total messages:"
+      f" {trained_model['total_msgs']}"
+  )
+  print("Saved spam_model.pkl")
